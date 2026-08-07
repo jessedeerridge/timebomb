@@ -3092,6 +3092,14 @@ function savedEntranceName(){
   return (localStorage.getItem('savedUserName') || state.userName || '').slice(0, 4);
 }
 
+function randomUserName(){
+  const chars = Array.from('あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん');
+  const values = new Uint32Array(4);
+  if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(values);
+  else values.forEach((_, index) => { values[index] = Math.floor(Math.random() * chars.length); });
+  return Array.from(values, value => chars[value % chars.length]).join('');
+}
+
 function formatEntranceTime(value){
   const date = new Date(Number(value) || 0);
   return `${date.getMonth() + 1}/${date.getDate()} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
@@ -3116,8 +3124,9 @@ function entranceNameForm(code, isCreate){
   form.addEventListener('submit', async event => {
     event.preventDefault();
     submit.disabled = true;
-    const name = input.value.slice(0, 4) || '名無し';
-    localStorage.setItem('savedUserName', input.value.slice(0, 4));
+    const name = input.value.slice(0, 4) || randomUserName();
+    input.value = name;
+    localStorage.setItem('savedUserName', name);
     try{
       let selectedCode = code;
       if (isCreate){
