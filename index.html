@@ -3093,7 +3093,7 @@ function savedEntranceName(){
 }
 
 function randomUserName(){
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const chars = Array.from('あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん');
   const values = new Uint32Array(4);
   if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(values);
   else values.forEach((_, index) => { values[index] = Math.floor(Math.random() * chars.length); });
