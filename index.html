@@ -3124,9 +3124,9 @@ function entranceNameForm(code, isCreate){
   form.addEventListener('submit', async event => {
     event.preventDefault();
     submit.disabled = true;
-    const name = input.value.slice(0, 4) || randomUserName();
-    input.value = name;
-    localStorage.setItem('savedUserName', name);
+    const enteredName = input.value.slice(0, 4);
+    const name = enteredName || randomUserName();
+    if (enteredName) localStorage.setItem('savedUserName', enteredName);
     try{
       let selectedCode = code;
       if (isCreate){
