@@ -11,7 +11,7 @@ body.entrance-screen{height:100dvh;overflow:hidden;}
 body.entrance-screen header{display:none;}
 body.entrance-screen main{width:100%;height:100dvh;min-height:100dvh;padding:0;position:relative;overflow:hidden;background:none;}
 body.entrance-screen main::before{content:'';position:absolute;inset:0;background:url('mae.jpg') center/cover no-repeat;opacity:.4;pointer-events:none;}
-.room-browser{position:absolute;left:50%;top:calc(44% + 150px);transform:translate(-50%,-50%);width:min(88vw,420px);height:min(70dvh,590px);display:flex;flex-direction:column;align-items:center;z-index:2;}
+.room-browser{position:absolute;left:50%;top:auto;bottom:0;transform:translateX(-50%);width:min(88vw,420px);height:min(70dvh,590px);display:flex;flex-direction:column;align-items:center;z-index:2;}
 .entrance-card{box-sizing:border-box;position:relative;width:100%;height:76px;min-height:76px;margin:0 0 10px;border:1px solid rgba(0,0,0,.7);border-radius:10px;padding:10px 12px;box-shadow:0 3px 12px rgba(0,0,0,.1);font-family:"Noto Sans JP","Yu Gothic",sans-serif;color:#111;cursor:pointer;}
 .create-room-card{background:rgba(0,0,0,.72);color:#fff;display:grid;place-items:center;font-size:21px;font-weight:700;letter-spacing:.08em;}
 .room-loading{width:100%;height:28px;flex:0 0 auto;display:grid;place-items:center;font-size:13px;color:#555;}
@@ -25,6 +25,13 @@ body.entrance-screen main::before{content:'';position:absolute;inset:0;backgroun
 .entrance-name-form input::placeholder{color:rgba(17,17,17,.28);font-weight:400;}
 .entrance-name-form button{height:40px;min-width:62px;padding:0 14px;border:1px solid rgba(0,0,0,.75);border-left:0;border-radius:0 7px 7px 0;background:#111;color:#fff;font-family:"Noto Sans JP","Yu Gothic",sans-serif;font-size:15px;font-weight:700;cursor:pointer;}
 .entrance-name-form button:disabled{cursor:wait;opacity:.65;}
+.room-browser.hidden,.room-loading.hidden,.room-entry.hidden{display:none;}
+.room-entry{width:100%;}
+.room-entry .entrance-card{display:block;cursor:default;}
+.entrance-code-button{align-self:flex-end;background:rgba(255,255,255,.85);border:1px solid #777;border-radius:6px;padding:5px 10px;margin-bottom:8px;cursor:pointer;}
+.entrance-name-form{gap:4px;}
+.entrance-name-form input,.entrance-name-form button{border:1px solid rgba(0,0,0,.55);border-radius:7px;}
+.entrance-message{font-size:13px;color:#8b1414;margin:0 0 8px;}
 header{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-bottom:1px solid #eee;}
 h1{margin:0;font-size:18px;}
 .small{font-size:12px;opacity:.75;}
@@ -838,8 +845,11 @@ body.pulse-stop .player-tag .mini-card.pulse{ animation:none; }
 
 <main>
 <div class="room-browser" id="joinBox">
-  <button type="button" id="btnCreateRoom" class="entrance-card create-room-card hidden">CREATE ROOM</button>
-  <div id="roomLoading" class="room-loading">loading...</div>
+  <button type="button" id="btnCreateRoom" class="entrance-card create-room-card">CREATE ROOM</button>
+  <button type="button" id="btnEnterCode" class="entrance-code-button">コードで入室</button>
+  <div id="roomEntry" class="room-entry hidden"></div>
+  <p id="roomEntryError" class="entrance-message hidden" role="alert"></p>
+  <div id="roomLoading" class="room-loading" role="status">loading...</div>
   <div id="roomList" class="room-list"></div>
 </div>
 
@@ -931,7 +941,7 @@ body.pulse-stop .player-tag .mini-card.pulse{ animation:none; }
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-app.js";
-import { getDatabase, ref, set, get, update, onValue } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-database.js";
+import { getDatabase, ref, set, get, update, onValue, query, orderByKey, limitToLast } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-database.js";
 
 /* =========================
    ★ 安全なUUID（httpsでなくても落ちない）
@@ -1013,12 +1023,6 @@ let dealtPids = new Set();
 let dealingSafetyTimer = null;
 
 const joinBox = document.getElementById('joinBox');
-const btnCreateRoom = document.getElementById('btnCreateRoom');
-const roomLoading = document.getElementById('roomLoading');
-const roomList = document.getElementById('roomList');
-let entranceRooms = [];
-const visibleRoomCount = 5;
-let activeEntranceCode = null;
 const lobby = document.getElementById('lobby');
 const roomInfo = document.getElementById('roomInfo');
 const roomInfoLobby = document.getElementById('roomInfoLobby');
@@ -3084,13 +3088,18 @@ function subscribeCenter(){
   });
 }
 
-// URL room
-const urlParams = new URLSearchParams(window.location.search);
-const roomFromUrl = urlParams.get('room');
-
-function savedEntranceName(){
-  return (localStorage.getItem('savedUserName') || state.userName || '').slice(0, 4);
-}
+const roomFromUrl = new URLSearchParams(location.search).get('room');
+const roomSummaryPath = 'timebombRoomSummaries';
+const visibleRoomCount = 5;
+let enteringRoom = false;
+const btnCreateRoom = document.getElementById('btnCreateRoom');
+const roomEntry = document.getElementById('roomEntry');
+const roomEntryError = document.getElementById('roomEntryError');
+const roomLoading = document.getElementById('roomLoading');
+const roomList = document.getElementById('roomList');
+const roomDateFormat = new Intl.DateTimeFormat('ja-JP', {
+  month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'
+});
 
 function randomUserName(){
   const chars = Array.from('あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん');
@@ -3100,112 +3109,139 @@ function randomUserName(){
   return Array.from(values, value => chars[value % chars.length]).join('');
 }
 
-function formatEntranceTime(value){
-  const date = new Date(Number(value) || 0);
-  return `${date.getMonth() + 1}/${date.getDate()} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
-}
-
-function entranceNameForm(code, isCreate){
+function showEntranceForm({ code = '', create = false, enterCode = false } = {}, focus = true){
+  if (enteringRoom) return;
+  roomEntryError.classList.add('hidden');
+  const card = document.createElement('div');
+  card.className = 'entrance-card room-card';
   const form = document.createElement('form');
   form.className = 'entrance-name-form';
-  const input = document.createElement('input');
-  input.maxLength = 4;
-  input.ariaLabel = '名前';
-  input.placeholder = 'name';
-  input.value = savedEntranceName();
-  input.addEventListener('input', () => {
-    input.value = input.value.slice(0, 4);
-    localStorage.setItem('savedUserName', input.value);
-  });
+  const nameInput = document.createElement('input');
+  nameInput.maxLength = 4;
+  nameInput.setAttribute('aria-label', '名前');
+  nameInput.placeholder = '名前';
+  nameInput.value = (localStorage.getItem('savedUserName') || '').slice(0, 4);
+
+  let codeInput;
+  if (enterCode){
+    codeInput = document.createElement('input');
+    codeInput.maxLength = 12;
+    codeInput.required = true;
+    codeInput.setAttribute('aria-label', 'ルームコード');
+    codeInput.placeholder = 'ルームコード';
+    codeInput.value = code;
+    form.append(codeInput);
+  }
+
   const submit = document.createElement('button');
   submit.type = 'submit';
   submit.textContent = '決定';
-  form.append(input, submit);
+  form.append(nameInput, submit);
+  card.append(form);
+  roomEntry.replaceChildren(card);
+  roomEntry.classList.remove('hidden');
+  if (focus) (codeInput || nameInput).focus();
+
   form.addEventListener('submit', async event => {
     event.preventDefault();
+    if (enteringRoom) return;
+    enteringRoom = true;
     submit.disabled = true;
-    const enteredName = input.value.slice(0, 4);
-    const name = enteredName || randomUserName();
-    if (enteredName) localStorage.setItem('savedUserName', enteredName);
-    try{
-      let selectedCode = code;
-      if (isCreate){
-        do { selectedCode = generateRoomCode(5); }
+    roomEntryError.classList.add('hidden');
+    const name = nameInput.value.trim();
+    let selectedCode = codeInput ? codeInput.value.trim() : code;
+    try {
+      if (create){
+        do { selectedCode = generateRoomCode(); }
         while ((await get(ref(db, `rooms/${selectedCode}`))).exists());
+      } else {
+        if (!selectedCode || selectedCode.length > 12 || /[.#$\[\]/\x00-\x1f\x7f]/.test(selectedCode)) {
+          throw new Error('ルームコードを確認してください。');
+        }
+        if (!(await get(ref(db, `rooms/${selectedCode}/hostId`))).exists()) {
+          throw new Error('部屋が見つかりません。');
+        }
       }
-      await enterRoom(name, selectedCode, isCreate);
+      if (name) localStorage.setItem('savedUserName', name);
+      await enterRoom(name || randomUserName(), selectedCode);
+    } catch (error) {
+      console.error('Room entry failed:', error);
+      roomEntryError.textContent = error.code ? '入室できませんでした。接続を確認してください。' : error.message;
+      roomEntryError.classList.remove('hidden');
     } finally {
+      enteringRoom = false;
       submit.disabled = false;
     }
   });
-  queueMicrotask(() => input.focus());
-  return form;
 }
 
-function renderCreateRoomCard(){
-  btnCreateRoom.replaceChildren();
-  if (activeEntranceCode === '__create__') btnCreateRoom.append(entranceNameForm(null, true));
-  else btnCreateRoom.textContent = 'CREATE ROOM';
-}
+btnCreateRoom.addEventListener('click', () => showEntranceForm({ create: true }));
+document.getElementById('btnEnterCode').addEventListener('click', () => showEntranceForm({ enterCode: true }));
+if (roomFromUrl) showEntranceForm({ code: roomFromUrl, enterCode: true }, false);
 
-function renderEntranceRooms(){
-  roomList.replaceChildren();
-  entranceRooms.forEach(room => {
+const entranceRoomsQuery = query(ref(db, roomSummaryPath), orderByKey(), limitToLast(visibleRoomCount));
+const unsubscribeEntranceRooms = onValue(entranceRoomsQuery, snapshot => {
+  const rooms = [];
+  snapshot.forEach(child => { rooms.push(child.val()); });
+  const cards = rooms.reverse().map(room => {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'entrance-card room-card';
-    button.dataset.code = room.code;
-    if (activeEntranceCode === room.code){
-      button.append(entranceNameForm(room.code, false));
-    } else {
-      const members = document.createElement('span');
-      members.className = 'room-members';
-      members.textContent = room.names.join('・') || '名無し';
-      const meta = document.createElement('span');
-      meta.className = 'room-meta';
-      const code = document.createElement('span');
-      code.textContent = room.code;
-      const time = document.createElement('span');
-      time.textContent = formatEntranceTime(room.createdAt);
-      meta.append(code, time);
-      button.append(members, meta);
-    }
-    button.addEventListener('click', event => {
-      if (event.target.closest('.entrance-name-form')) return;
-      activeEntranceCode = room.code;
-      renderCreateRoomCard();
-      renderEntranceRooms();
+    const names = Object.entries(room.players || {})
+      .sort(([left], [right]) => Number(right === room.hostId) - Number(left === room.hostId))
+      .map(([, player]) => player.name)
+      .filter(Boolean);
+    const members = document.createElement('span');
+    members.className = 'room-members';
+    members.textContent = names.join('・') || '名無し';
+    const meta = document.createElement('span');
+    meta.className = 'room-meta';
+    meta.textContent = room.createdAt ? `${room.code}  ${roomDateFormat.format(room.createdAt)}` : room.code;
+    button.append(members, meta);
+    button.addEventListener('click', () => showEntranceForm({ code: room.code }));
+    return button;
+  });
+  roomList.replaceChildren(...cards);
+  roomLoading.classList.add('hidden');
+}, error => {
+  console.error('Room list failed:', error);
+  roomLoading.textContent = '部屋一覧を取得できません。';
+});
+
+function subscribeRoomSummary(code, createdAt){
+  // A timestamp-prefixed key uses Firebase's built-in key index.
+  const key = `${String(createdAt).padStart(13, '0')}_${code}`;
+  const summaryRef = ref(db, `${roomSummaryPath}/${key}`);
+  let hostId;
+  let users;
+  let lastSummary;
+
+  function publish(){
+    if (hostId === undefined || users === undefined) return;
+    const players = Object.fromEntries(Object.entries(users || {}).map(([id, user]) =>
+      [id, { name: String(user?.name || '').trim() }]
+    ));
+    const summary = hostId ? { code, createdAt, hostId, players } : null;
+    const serialized = JSON.stringify(summary);
+    if (serialized === lastSummary) return;
+    lastSummary = serialized;
+    set(summaryRef, summary).catch(error => {
+      if (lastSummary === serialized) lastSummary = undefined;
+      console.error('Room summary update failed:', error);
     });
-    roomList.append(button);
+  }
+
+  onValue(ref(db, `rooms/${code}/hostId`), snapshot => {
+    hostId = snapshot.val();
+    publish();
+  });
+  onValue(ref(db, `rooms/${code}/users`), snapshot => {
+    users = snapshot.val();
+    publish();
   });
 }
 
-btnCreateRoom.addEventListener('click', event => {
-  if (event.target.closest('.entrance-name-form')) return;
-  activeEntranceCode = '__create__';
-  renderCreateRoomCard();
-  renderEntranceRooms();
-});
-
-onValue(ref(db, 'rooms'), snapshot => {
-  const now = Date.now();
-  const rooms = Object.entries(snapshot.val() || {}).map(([code, room]) => {
-    const playerEntries = Object.entries(room.players || room.users || {});
-    const hostName = playerEntries.find(([id, player]) => id === room.hostId || player?.id === room.hostId)?.[1]?.name || '';
-    const names = playerEntries.map(([, player]) => player?.name || '').filter(Boolean);
-    if (hostName) names.sort(name => name === hostName ? -1 : 1);
-    return { code, createdAt: Number(room.createdAt) || 0, names };
-  }).sort((a, b) => b.createdAt - a.createdAt);
-  entranceRooms = rooms.filter((room, index) => index < Math.min(3, visibleRoomCount) || now - room.createdAt <= 6 * 60 * 60 * 1000);
-  roomLoading.classList.add('hidden');
-  btnCreateRoom.classList.remove('hidden');
-  renderCreateRoomCard();
-  renderEntranceRooms();
-}, () => {
-  roomLoading.textContent = 'loading failed';
-});
-
-async function enterRoom(userName, roomCode, isCreate = false) {
+async function enterRoom(userName, roomCode) {
   state.userName = userName;
   state.roomCode = roomCode;
 
@@ -3222,16 +3258,24 @@ async function enterRoom(userName, roomCode, isCreate = false) {
   const roomRef = ref(db, `rooms/${state.roomCode}`);
   const roomSnap = await get(roomRef);
   const roomData = roomSnap.val();
+  const createdAt = Number(roomData?.createdAt) || Object.values(roomData?.users || {})
+    .reduce((earliest, user) => {
+      const joinedAt = Number(user?.joinedAt);
+      return joinedAt > 0 ? Math.min(earliest, joinedAt) : earliest;
+    }, Date.now());
 
   if(!roomData || !roomData.hostId){
-    await update(roomRef, { hostId: state.userId, createdAt: roomData?.createdAt || Date.now() });
+    await update(roomRef, { hostId: state.userId, createdAt });
     state.isHost = true;
   } else {
     state.isHost = (roomData.hostId === state.userId);
+    if (!roomData.createdAt) await update(roomRef, { createdAt });
   }
 
   updateHostUI();
 
+  unsubscribeEntranceRooms();
+  subscribeRoomSummary(roomCode, createdAt);
   joinBox.classList.add('hidden');
   document.body.classList.remove('entrance-screen');
   lobby.classList.remove('hidden');
@@ -3261,10 +3305,6 @@ async function enterRoom(userName, roomCode, isCreate = false) {
   ensureDeckBuilt(deckRowRight);
   updateLeftDeckUI();
   updateRightDeckUI(0);
-}
-
-if (roomFromUrl){
-  activeEntranceCode = roomFromUrl;
 }
 
 copyLinkBtn.addEventListener('click', async () => {
