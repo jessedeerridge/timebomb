@@ -28,7 +28,6 @@ body.entrance-screen main::before{content:'';position:absolute;inset:0;backgroun
 .room-browser.hidden,.room-loading.hidden,.room-entry.hidden{display:none;}
 .room-entry{width:100%;}
 .room-entry .entrance-card{display:block;cursor:default;}
-.entrance-code-button{align-self:flex-end;background:rgba(255,255,255,.85);border:1px solid #777;border-radius:6px;padding:5px 10px;margin-bottom:8px;cursor:pointer;}
 .entrance-name-form{gap:4px;}
 .entrance-name-form input,.entrance-name-form button{border:1px solid rgba(0,0,0,.55);border-radius:7px;}
 .entrance-message{font-size:13px;color:#8b1414;margin:0 0 8px;}
@@ -846,7 +845,6 @@ body.pulse-stop .player-tag .mini-card.pulse{ animation:none; }
 <main>
 <div class="room-browser" id="joinBox">
   <button type="button" id="btnCreateRoom" class="entrance-card create-room-card">CREATE ROOM</button>
-  <button type="button" id="btnEnterCode" class="entrance-code-button">コードで入室</button>
   <div id="roomEntry" class="room-entry hidden"></div>
   <p id="roomEntryError" class="entrance-message hidden" role="alert"></p>
   <div id="roomLoading" class="room-loading" role="status">loading...</div>
@@ -3109,7 +3107,7 @@ function randomUserName(){
   return Array.from(values, value => chars[value % chars.length]).join('');
 }
 
-function showEntranceForm({ code = '', create = false, enterCode = false } = {}, focus = true){
+function showEntranceForm({ code = '', create = false } = {}, focus = true){
   if (enteringRoom) return;
   roomEntryError.classList.add('hidden');
   const card = document.createElement('div');
@@ -3122,17 +3120,6 @@ function showEntranceForm({ code = '', create = false, enterCode = false } = {},
   nameInput.placeholder = '名前';
   nameInput.value = (localStorage.getItem('savedUserName') || '').slice(0, 4);
 
-  let codeInput;
-  if (enterCode){
-    codeInput = document.createElement('input');
-    codeInput.maxLength = 12;
-    codeInput.required = true;
-    codeInput.setAttribute('aria-label', 'ルームコード');
-    codeInput.placeholder = 'ルームコード';
-    codeInput.value = code;
-    form.append(codeInput);
-  }
-
   const submit = document.createElement('button');
   submit.type = 'submit';
   submit.textContent = '決定';
@@ -3140,7 +3127,7 @@ function showEntranceForm({ code = '', create = false, enterCode = false } = {},
   card.append(form);
   roomEntry.replaceChildren(card);
   roomEntry.classList.remove('hidden');
-  if (focus) (codeInput || nameInput).focus();
+  if (focus) nameInput.focus();
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
@@ -3149,7 +3136,7 @@ function showEntranceForm({ code = '', create = false, enterCode = false } = {},
     submit.disabled = true;
     roomEntryError.classList.add('hidden');
     const name = nameInput.value.trim();
-    let selectedCode = codeInput ? codeInput.value.trim() : code;
+    let selectedCode = code.trim();
     try {
       if (create){
         do { selectedCode = generateRoomCode(); }
@@ -3176,8 +3163,7 @@ function showEntranceForm({ code = '', create = false, enterCode = false } = {},
 }
 
 btnCreateRoom.addEventListener('click', () => showEntranceForm({ create: true }));
-document.getElementById('btnEnterCode').addEventListener('click', () => showEntranceForm({ enterCode: true }));
-if (roomFromUrl) showEntranceForm({ code: roomFromUrl, enterCode: true }, false);
+if (roomFromUrl) showEntranceForm({ code: roomFromUrl }, false);
 
 const entranceRoomsQuery = query(ref(db, roomSummaryPath), orderByKey(), limitToLast(visibleRoomCount));
 const unsubscribeEntranceRooms = onValue(entranceRoomsQuery, snapshot => {
